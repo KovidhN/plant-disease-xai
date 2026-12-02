@@ -15,7 +15,7 @@ commands below so you do not depend on which Python is first on PATH.
 --------------------------
 Run from the project folder:
 
-    .\venv\Scripts\python.exe -m streamlit run app.py --server.port 8501
+    .\venv\Scripts\python.exe -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501
 
 Open this address in your browser:
 
@@ -37,6 +37,33 @@ Check whether the app is responding:
     Invoke-RestMethod "http://localhost:8501/_stcore/health"
 
 Expected response: ok
+
+
+1A. OPTIONAL PHONE-TO-LAPTOP DEMO
+---------------------------------
+The laptop hosts the Streamlit app and runs model inference on its CPU. Ollama
+continues running locally on the laptop; do not expose port 11434 to the network.
+This test-only pairing code is not production authentication. Use a trusted
+private Wi-Fi network; do not expose port 8501 to the public internet.
+
+1. Connect the phone and laptop to the same trusted Wi-Fi network. Avoid guest
+   Wi-Fi, which may block devices from reaching each other.
+2. In PowerShell, run `ipconfig` and note the IPv4 Address under the laptop's
+   Wi-Fi adapter (for example, 192.168.1.23).
+3. On the phone, open `http://<laptop-wifi-ip>:8501`, replacing the placeholder
+   with that IPv4 address. Keep the Streamlit PowerShell window open.
+4. On the laptop, choose **Host phone session** under Workflow and generate a
+   six-letter code. On the phone, choose **Join from phone**, enter the code,
+   and upload or take a leaf photo. The laptop processes the image and the phone
+   can download the PDF report; the laptop also shows the latest report.
+5. Close the session when done. Codes and the latest report exist only in
+   memory, expire after 15 minutes, and are lost if the app restarts.
+
+If Windows Firewall prompts, allow Python on **Private networks only**. If the
+phone cannot reach the address, verify both devices are on the same non-guest
+Wi-Fi and that the address belongs to the Wi-Fi adapter. Mobile browsers may
+block live camera access over local HTTP; use the phone's image picker to take
+or select the photo. Live browser-camera capture requires an HTTPS address.
 
 
 2. START AND CHECK LOCAL OLLAMA

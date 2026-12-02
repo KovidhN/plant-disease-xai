@@ -3,6 +3,7 @@
 import hashlib
 from html import escape
 from io import BytesIO
+from uuid import uuid4
 
 from gtts import gTTS
 import streamlit as st
@@ -10,6 +11,8 @@ from PIL import Image, UnidentifiedImageError
 
 from decision_layer import JevDecisionLayer
 from model_utils import PLANT_SPECIES, PlantDiseasePredictor
+from phone_sessions import PhoneSessionError, PhoneSessionStore
+from report_generation import build_analysis_pdf
 
 ALL_PLANTS_OPTION = "Auto-Detect Plant (All 38 Classes)"
 PALETTE = {
@@ -285,12 +288,48 @@ st.html(
 
 @st.cache_resource(show_spinner="Loading the trained MobileNetV2 checkpoint...")
 def load_predictor() -> PlantDiseasePredictor:
-    return PlantDiseasePredictor()
+    return PlantDiseasePredictor(device="cpu")
 
 
 @st.cache_resource
 def load_decision_layer() -> JevDecisionLayer:
     return JevDecisionLayer()
+
+
+@st.cache_resource
+def load_phone_session_store() -> PhoneSessionStore:
+    return PhoneSessionStore()
+
+
+@st.fragment(run_every="2s")
+def render_phone_session_status(code: str) -> None:
+    try:
+        snapshot = load_phone_session_store().get(code)
+    except PhoneSessionError as error:
+        st.error(str(error))
+        return
+
+    minutes_left = max(1, (snapshot.expires_in_seconds + 59) // 60)
+    st.caption(f"Session expires in about {minutes_left} min.")
+    if not snapshot.phone_connected:
+        st.info("Waiting for a phone to join with this code.")
+    elif snapshot.result is None:
+        st.info("Phone connected. Waiting for a leaf image.")
+    if snapshot.result is not None:
+        result = snapshot.result
+        st.success(f"Latest result: {result.diagnosis} ({result.confidence})")
+        st.caption(
+            f"Severity: {result.severity} · "
+            f"Routing: {result.routing.replace('_', ' ').capitalize()}"
+        )
+        st.download_button(
+            "Download latest PDF report",
+            data=result.report_pdf,
+            file_name="plant-disease-report.pdf",
+            mime="application/pdf",
+            on_click="ignore",
+            key=f"host-report-{result.report_id}",
+        )
 
 
 def readable_class_name(class_name: str) -> str:
@@ -341,6 +380,12 @@ st.html(
 st.caption(
     "PlantVillage-trained predictions are decision-support only. They are not "
     "a confirmed diagnosis or a substitute for local agricultural expertise."
+)
+
+workflow_mode = st.radio(
+    "Workflow",
+    ["Analyze on laptop", "Host phone session", "Join from phone"],
+    key="workflow_mode",
 )
 
 with st.sidebar:
@@ -396,30 +441,131 @@ st.html(
     f'<span class="status-pill" role="status">{escape(mode_pill)}</span>'
 )
 
-st.subheader("Image input")
-with st.container(key="input-well"):
-    input_source = st.radio(
-        "Image source",
-        ["Upload Leaf Image", "Capture via Camera"],
-        horizontal=True,
-        key="source_selector",
-    )
-    if input_source == "Upload Leaf Image":
-        image_file = st.file_uploader(
-            "Choose a leaf image",
-            type=["jpg", "jpeg", "png"],
-            help="Supported formats: JPG, JPEG, and PNG.",
-            key="leaf_upload",
-        )
-    else:
-        image_file = st.camera_input(
-            "Take a photo of a leaf",
-            help="Center one leaf in the frame and use good, even lighting.",
-            key="leaf_camera",
-        )
+phone_sessions = load_phone_session_store()
+image_file = None
+phone_code: str | None = None
+phone_client_id: str | None = None
 
+if workflow_mode == "Host phone session":
+    st.subheader("Phone-to-laptop session")
+    st.caption(
+        "The laptop runs classification, Grad-CAM, and Ollama. "
+        "The pairing code is temporary and is not saved to a database."
+    )
+    st.info(
+        "On the phone, open this same app address on the same Wi-Fi, choose "
+        "Join from phone, and enter the code below. One phone can join each code."
+    )
+    if st.button(
+        "Generate six-letter code",
+        type="primary",
+        key="create_phone_session",
+    ):
+        previous_code = st.session_state.get("host_phone_code")
+        if previous_code:
+            phone_sessions.close(previous_code)
+        try:
+            st.session_state["host_phone_code"] = phone_sessions.create()
+        except PhoneSessionError as error:
+            st.error(str(error))
+
+    host_code = st.session_state.get("host_phone_code")
+    if host_code:
+        try:
+            phone_sessions.get(host_code)
+        except PhoneSessionError:
+            st.session_state.pop("host_phone_code", None)
+            st.warning("This code expired. Generate a new one.")
+        else:
+            st.markdown("**Enter this code on the phone:**")
+            st.code(host_code, language="text")
+            render_phone_session_status(host_code)
+            if st.button("Close phone session", key="close_phone_session"):
+                phone_sessions.close(host_code)
+                st.session_state.pop("host_phone_code", None)
+                st.rerun()
+    else:
+        st.info("Generate a code, then open this app on the phone and join it.")
+    st.stop()
+
+if workflow_mode == "Join from phone":
+    st.subheader("Join a laptop session")
+    phone_code = str(st.session_state.get("phone_session_code") or "")
+    phone_client_id = str(st.session_state.get("phone_client_id") or "")
+    if not phone_code or not phone_client_id:
+        with st.form("join_phone_session"):
+            entered_code = st.text_input(
+                "Six-letter code",
+                max_chars=6,
+                key="phone_code_input",
+                help="Enter the code currently shown on the laptop.",
+            )
+            join_submitted = st.form_submit_button(
+                "Connect to laptop", key="join_phone_session_submit"
+            )
+        if join_submitted:
+            phone_client_id = phone_client_id or uuid4().hex
+            try:
+                phone_sessions.join(entered_code, phone_client_id)
+            except PhoneSessionError as error:
+                st.error(str(error))
+            else:
+                st.session_state["phone_session_code"] = entered_code.strip().upper()
+                st.session_state["phone_client_id"] = phone_client_id
+                st.rerun()
+        st.stop()
+
+    try:
+        phone_sessions.join(phone_code, phone_client_id)
+    except PhoneSessionError as error:
+        st.session_state.pop("phone_session_code", None)
+        st.session_state.pop("phone_client_id", None)
+        st.error(str(error))
+        st.stop()
+
+    st.success("Connected to the laptop. Select or take a leaf photo below.")
+    st.caption(
+        "The phone sends the image to the laptop for processing. "
+        "On HTTP, use the phone's photo picker; live camera access may require "
+        "HTTPS."
+    )
+    if st.button("Exit phone session", key="exit_phone_session"):
+        phone_sessions.leave(phone_code, phone_client_id)
+        st.session_state.pop("phone_session_code", None)
+        st.session_state.pop("phone_client_id", None)
+        st.rerun()
+    image_file = st.file_uploader(
+        "Take or choose a leaf image",
+        type=["jpg", "jpeg", "png"],
+        key="phone_leaf_upload",
+    )
+else:
+    st.subheader("Image input")
+    with st.container(key="input-well"):
+        input_source = st.radio(
+            "Image source",
+            ["Upload Leaf Image", "Capture via Camera"],
+            horizontal=True,
+            key="source_selector",
+        )
+        if input_source == "Upload Leaf Image":
+            image_file = st.file_uploader(
+                "Choose a leaf image",
+                type=["jpg", "jpeg", "png"],
+                help="Supported formats: JPG, JPEG, and PNG.",
+                key="leaf_upload",
+            )
+        else:
+            image_file = st.camera_input(
+                "Take a photo of a leaf",
+                help="Center one leaf in the frame and use good, even lighting.",
+                key="leaf_camera",
+            )
 if image_file is None:
-    st.info("Upload a leaf photo or capture one with your camera to begin.")
+    if workflow_mode == "Join from phone":
+        st.info("Choose or take a leaf photo to start the laptop analysis.")
+    else:
+        st.info("Upload a leaf photo or capture one with your camera to begin.")
     st.stop()
 
 try:
@@ -445,6 +591,33 @@ with st.spinner("Running classification, Grad-CAM, and decision analysis..."):
         st.error(f"Analysis failed: {error}", icon="⚠️")
         st.stop()
 
+pdf_report = build_analysis_pdf(image, analysis, advisory)
+if workflow_mode == "Join from phone":
+    try:
+        phone_sessions.publish_result(
+            phone_code or "",
+            phone_client_id or "",
+            {
+                "diagnosis": readable_class_name(str(top_prediction["class_name"])),
+                "confidence": f"{float(top_prediction['confidence']):.2f}%",
+                "severity": str(advisory["severity"]),
+                "routing": str(advisory["routing"]),
+            },
+            pdf_report,
+        )
+    except PhoneSessionError as error:
+        st.error(str(error))
+        st.stop()
+    st.success("Analysis complete on the laptop. Your PDF report is ready.")
+    st.download_button(
+        "Download PDF report",
+        data=pdf_report,
+        file_name="plant-disease-report.pdf",
+        mime="application/pdf",
+        on_click="ignore",
+        type="primary",
+        key="phone_download_pdf",
+    )
 st.subheader("Visual inspection and diagnosis")
 xai_column, diagnosis_column = st.columns([1.1, 0.9], gap="large")
 with xai_column:
@@ -577,3 +750,12 @@ with st.container(key="advisory-card"):
         "Advisory text interprets the model evidence and never changes the "
         "MobileNetV2 predicted label. It is not a treatment prescription."
     )
+    if workflow_mode != "Join from phone":
+        st.download_button(
+            "Download PDF report",
+            data=pdf_report,
+            file_name="plant-disease-report.pdf",
+            mime="application/pdf",
+            on_click="ignore",
+            key="download_analysis_pdf",
+        )
