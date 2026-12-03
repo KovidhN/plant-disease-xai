@@ -70,8 +70,16 @@ def resolve_checkpoint_path(checkpoint_path: str | Path | None = None) -> Path:
 class PlantDiseasePredictor:
     """CPU/CUDA MobileNetV2 predictor for the 38 PlantVillage classes."""
 
-    def __init__(self, checkpoint_path: str | Path | None = None) -> None:
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    def __init__(
+        self,
+        checkpoint_path: str | Path | None = None,
+        device: str | torch.device | None = None,
+    ) -> None:
+        self.device = (
+            torch.device(device)
+            if device is not None
+            else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        )
         path = resolve_checkpoint_path(checkpoint_path)
 
         model = models.mobilenet_v2(weights=None)
