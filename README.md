@@ -28,9 +28,9 @@ advisory from local Ollama.
 - Windows PowerShell examples below assume the project virtual environment is
   named `venv`.
 - Python dependencies are listed in `requirements.txt`.
-- A trained checkpoint is required but **is not included in this public
-  repository**. Obtain the project checkpoint separately and place it at
-  `trained instnace/mobilenetv2_plant_disease.pth`, or set `MODEL_PATH`.
+- The trained checkpoint is included at
+  `trained instnace/mobilenetv2_plant_disease.pth` for the public demo. It is
+  also possible to use another local checkpoint by setting `MODEL_PATH`.
 - To enable the live advisory, install and run Ollama and obtain the
   `qwen2.5:3b` model.
 
@@ -83,6 +83,25 @@ health with:
 Invoke-RestMethod "http://localhost:8501/_stcore/health"
 ```
 
+## Deploy to Streamlit Community Cloud
+
+The public demo is configured to run from this repository:
+
+1. Push the branch containing the app to GitHub.
+2. In [Streamlit Community Cloud](https://share.streamlit.io/), create an app
+   using repository `KovidhN/plant-disease-xai`, the branch you pushed, and
+   `app.py` as the entrypoint.
+3. In **Advanced settings**, choose **Python 3.11**. The pinned PyTorch 2.1
+   dependencies do not support the newest Python runtimes.
+4. Deploy and wait for the app to finish starting. The checkpoint is stored in
+   the public repository, so no model-download secret is needed.
+
+Cloud cannot reach Ollama running on your laptop. If Ollama is unavailable,
+the app uses its deterministic local advisory fallback. The phone pairing
+feature keeps sessions in process memory, so a Cloud restart clears active
+sessions; this is a demonstration deployment, not a production service. Avoid
+uploading private or sensitive images to a public app.
+
 ## Other commands
 
 Run the test suite:
@@ -109,10 +128,10 @@ and normalized with ImageNet mean `[0.485, 0.456, 0.406]` and standard
 deviation `[0.229, 0.224, 0.225]`. Class indices must match the order in
 `src/class_mapping.py`.
 
-The checkpoint is intentionally excluded from GitHub by `.gitignore`. The
-dataset, virtual environment, `.env`, Python caches, and local outputs are also
-excluded. Model weights and evaluation data should be managed separately and
-only shared when their provenance and permissions are clear.
+The checkpoint is included in this public demo repository. The dataset, virtual
+environment, `.env`, Python caches, and local outputs remain excluded. Share
+model weights and evaluation data only when their provenance and permissions
+are clear.
 
 ## Tests and limitations
 
