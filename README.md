@@ -1,3 +1,13 @@
+---
+title: Plant Disease XAI
+emoji: 🌿
+colorFrom: green
+colorTo: purple
+sdk: docker
+app_port: 8501
+pinned: false
+---
+
 # Plant Disease XAI
 
 A local plant-leaf decision-support demo combining a trained 38-class
