@@ -3,8 +3,9 @@ title: Plant Disease XAI
 emoji: 🌿
 colorFrom: green
 colorTo: purple
-sdk: docker
-app_port: 8501
+sdk: gradio
+app_file: gradio_app.py
+app_port: 7860
 pinned: false
 ---
 
