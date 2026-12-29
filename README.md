@@ -1,3 +1,14 @@
+---
+title: Plant Disease XAI
+emoji: 🌿
+colorFrom: green
+colorTo: purple
+sdk: gradio
+app_file: gradio_app.py
+app_port: 7860
+pinned: false
+---
+
 # Plant Disease XAI
 
 A local plant-leaf decision-support demo combining a trained 38-class
